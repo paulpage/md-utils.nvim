@@ -1,0 +1,51 @@
+-- Headless move test: nvim --headless -u NONE -l tests/move.lua
+local print = function(s) io.stdout:write(s, "\n") end
+local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
+vim.opt.rtp:prepend(root)
+require('md-utils').setup({ keymaps = { move_up = { n = '[e', x = 'K' }, move_down = { n = ']e', x = 'J' } } })
+vim.cmd('edit ' .. root .. '/sample.md')
+vim.bo.filetype = 'markdown'
+local t = function(k) return vim.api.nvim_replace_termcodes(k, true, false, true) end
+
+local function case(name, pos, keys, from, to)
+  vim.cmd('silent! edit!')
+  vim.api.nvim_win_set_cursor(0, pos)
+  vim.api.nvim_feedkeys(t(keys), 'xt', false)
+  local c = vim.api.nvim_win_get_cursor(0)
+  print(('== %s  [%s]  cursor %d:%d  mode %s'):format(name, keys, c[1], c[2], vim.fn.mode()))
+  for i, l in ipairs(vim.api.nvim_buf_get_lines(0, from - 1, to, false)) do
+    print(('%3d %s'):format(from + i - 1, l))
+  end
+  vim.api.nvim_feedkeys(t('<Esc>'), 'xt', false)
+end
+
+case('nested item down', { 15, 6 }, ']e', 14, 18)
+case('nested item up (first: no-op)', { 15, 6 }, '[e', 14, 18)
+case('item with children down', { 14, 3 }, ']e', 14, 21)
+case('ordered item down keeps numbers', { 19, 8 }, ']e', 19, 20)
+case('section down', { 23, 3 }, ']e', 22, 48)
+case('subsection up', { 32, 2 }, '[e', 23, 43)
+case('table row up', { 37, 3 }, '[e', 34, 37)
+case('header row: moves whole table', { 34, 3 }, ']e', 34, 37)
+case('quote up (past paragraph)', { 29, 3 }, '[e', 25, 31)
+case('code block up (past table)', { 40, 0 }, '[e', 32, 43)
+case('visual: line of item, J', { 15, 6 }, 'VJ', 14, 18)
+case('visual: expand to Clothes, J', { 15, 6 }, 'VvJ', 14, 21)
+case('count 2]e on section', { 12, 0 }, '2]e', 12, 48)
+case('visual: two nested items down', { 15, 4 }, 'VjJ', 14, 18)
+case('visual: two nested items up', { 16, 4 }, 'VjK', 14, 18)
+case('visual: Gear + Book up (past Clothes)', { 18, 0 }, 'VjjjK', 14, 21)
+case('visual: two sections down, count 1', { 25, 0 }, 'VjjjjjjjjjjjjjjjjjJ', 23, 48)
+case('normal J still joins', { 46, 0 }, 'J', 46, 47)
+case('normal K untouched', { 46, 0 }, '', 46, 46)
+case('dot: ]e then .', { 15, 4 }, ']e.', 14, 18)
+case('dot: section 2]e then . is a no-op at the end', { 12, 0 }, '2]e.', 12, 13)
+case('dot: [e on Book, then 2. (new count)', { 21, 4 }, '[e2.', 14, 21)
+case('dot: visual VjJ, Esc, . (stays normal)', { 15, 4 }, 'VjJ<Esc>.', 14, 18)
+case('visual: J pressed twice keeps going', { 15, 4 }, 'VJJ', 14, 18)
+case('ordered list: ]e then .', { 19, 4 }, ']e.', 19, 21)
+case('dot then undo undoes only the repeat', { 15, 4 }, ']e.u', 14, 18)
+vim.cmd('silent! edit!')
+vim.api.nvim_win_set_cursor(0, { 14, 3 })
+vim.api.nvim_feedkeys(t(']eu'), 'xt', false)
+print('== undo restores: ' .. tostring(table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\n') == table.concat(vim.fn.readfile(root .. '/sample.md'), '\n')))
